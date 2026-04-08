@@ -109,11 +109,25 @@ match find_target() {
 
 3種類の参照を定義:
 
-| 参照型 | 内部表現 | 用途 |
-|--------|---------|------|
-| `&T` (ヒープ参照) | NBT `objects[]` のインデックス (整数) | 動的オブジェクトへの参照 |
-| `entity` | UUID / セレクタ | エンティティへの参照 |
-| `*path` | NBT パス文字列 | 超低レイヤーの直接パス参照 |
+| 参照型 | 内部表現 | 用途 | メモリ層 |
+|--------|---------|------|---------|
+| `&T` (ヒープ参照) | NBT `objects[]` のインデックス (整数) | 動的オブジェクトへの参照 | **L3** |
+| `@entity T` (エンティティ参照) | Marker Entity のスコア / NBT | 並列処理・エンティティ随伴データ | **L2** |
+| `*path` | NBT パス文字列 | 超低レイヤーの直接パス参照 | L3 |
+
+### L2 / L3 の静的分離
+
+`&T` と `@entity T` は**型レベルで区別**される。コンパイラはコンパイル時にどちらの層を参照しているかを確定し、実行時の判別コストはゼロ。
+
+```moist
+struct Boss { hp: i32, mp: i32 }
+
+let a: &Boss = alloc Boss { hp: 100, mp: 50 };        // L3 (NBT Storage)
+let b: @entity Boss = entity::spawn_marker(Boss { ... }); // L2 (Marker Entity)
+
+a.hp -= 10;   // → GETF/SETF (NBT Storage 経由)
+b.hp -= 10;   // → Scoreboard 直接操作
+```
 
 **制約**:
 - ポインタ演算 (`ptr + 1`) は禁止。イテレータまたはインデックス指定を使用
@@ -134,7 +148,33 @@ let n = v.normalize();
 
 `#[always_inline]` 属性により Scoreboard 直接演算に展開される。
 
-## 3.11 未確定事項
+## 3.11 ジェネリクス（型パラメータ）
 
-> ⚠️ ユーザー定義ジェネリクス（型パラメータ）の完全サポートは未決定。
-> 詳細は [design-todo.md の OPEN-007](../design-todo.md#open-007) を参照。
+ユーザーが型パラメータ付きの構造体・関数を定義できる。
+
+```moist
+struct Container<T> {
+    items: T[],
+}
+
+fn first<T>(c: Container<T>) -> Option<T> {
+    if c.items.len() == 0 { None } else { Some(c.items[0]) }
+}
+```
+
+### 実装戦略: Monomorphization（単相化）
+
+コンパイル時に型パラメータを具体的な型で置換し、専用のコードを生成する。
+
+```moist
+let a: Container<i32>        // → Container_i32 として展開
+let b: Container<&Boss>      // → Container_Boss_L3 として展開（L3参照）
+let c: Container<@entity Boss> // → Container_Boss_L2 として展開（L2参照）
+```
+
+**L2/L3 のジェネリクス対応**: `@entity T` と `&T` は別の具体型として単相化される。`Container<@entity Boss>` はL2アクセスに最適化されたコードに、`Container<&Boss>` はL3アクセスのコードにそれぞれコンパイルされる。
+
+**制約**:
+- 型消去（Type Erasure）は採用しない
+- モノモーフィゼーションにより出力 mcfunction 数が増加する可能性がある
+- トレイト/インターフェースに相当する仕組みは将来拡張として検討

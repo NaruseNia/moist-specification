@@ -50,10 +50,38 @@ scoreboard players operation #R0 mcasm = @s mcasm_r0
 
 複数プレイヤーが同じ `async fn` を同時に実行する場合:
 - 各実行に一意のコンテキスト ID を割り当て
-- `storage magic_stack[<ID_X>].var` として隔離
+- `storage mcasm:memory contexts."<ID>".var` として隔離
 
-> ⚠️ 一意 ID の発行戦略（Scoreboard カウンタ vs UUID ベース等）は未確定。
-> 詳細は [design-todo.md の OPEN-009](../design-todo.md#open-009) を参照。
+### コンテキスト ID 発行仕様（確定）
+
+**方式: Scoreboard カウンタ方式**
+
+| 要素 | 詳細 |
+|------|------|
+| Objective | `mcasm_ctx` |
+| カウンタ | 仮想プレイヤー `#NEXT_CTX_ID` (初期値: 1) |
+| ID 型 | 32bit 整数（使い捨て・再利用なし） |
+
+```mcfunction
+# async fn プロローグ: ID 発行（アトミック処理）
+scoreboard players operation #CURRENT_CTX mcasm_ctx = #NEXT_CTX_ID mcasm_ctx
+scoreboard players add #NEXT_CTX_ID mcasm_ctx 1
+```
+
+**コンテキストデータの管理**:
+```
+storage mcasm:memory contexts."<ID>":
+  ├── stack[]      # ローカル変数スピル
+  ├── registers    # 退避されたレジスタ値
+  └── locals       # async fn スコープ変数
+```
+
+**async fn 完了時**: `contexts."<ID>"` 以下を `data remove` で削除。
+
+**設計根拠**:
+- UUID はNBT Storage (L3) にしか格納できず、NBT Tax が増大するため不採用
+- プレイヤー固有 Scoreboard は同一プレイヤーの並列実行で衝突するため不採用
+- Scoreboard カウンタは L1 で動作し、同一チック内でアトミックに発行可能
 
 ## 7.5 PARALLEL_EXEC 命令
 

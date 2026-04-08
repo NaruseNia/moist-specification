@@ -65,7 +65,37 @@ __mcasm_tmp_42__ + b
 
 これらは内部的に `macro` キーワードを使った通常の Moist マクロとして実装される。
 
-## 12.5 未確定事項
+## 12.5 マクロ内 `mcasm` ブロックのレジスタ衝突回避
 
-> ⚠️ マクロ内 `mcasm` ブロックでの物理レジスタ衝突回避は未設計。
-> 詳細は [design-todo.md の OPEN-005](../design-todo.md#open-005) を参照。
+マクロ内で `mcasm { }` ブロックを使用する場合、呼び出し元が使用中の物理レジスタを上書きするリスクがある。これを防ぐため `clobbers` 申告構文を導入する。
+
+### clobbers 構文
+
+```moist
+macro slam_effect($pos:expr) {
+    unsafe {
+        mcasm {
+            "INTRINSIC @particle(slam, {$pos})"
+            "MOV #R0, 15"
+            "INTRINSIC @sound(slam)"
+            clobbers: [#R0]
+        }
+    }
+}
+```
+
+**コンパイラの動作**:
+
+| 条件 | 動作 |
+|------|------|
+| `clobbers` 申告あり | 申告されたレジスタのみを展開前後で退避・復元 |
+| `clobbers` 申告なし | 全 Caller-saved レジスタ (`#R0`〜`#R7`) を退避・復元（保守的デフォルト） |
+
+```asm
+; clobbers: [#R0] の場合に生成されるコード（概念）
+STS stack_spill_r0, #R0, 1   ; #R0 を退避
+; ... マクロ本体 ...
+LDS #R0, stack_spill_r0, 1   ; #R0 を復元
+```
+
+**設計方針**: マクロ作成者は使用するレジスタを把握しているべきであり、`clobbers` による明示申告を推奨する。ただし、デフォルトを保守的にすることで、申告を省略しても安全性は保証される。

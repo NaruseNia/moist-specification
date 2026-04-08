@@ -71,19 +71,10 @@
 
 ---
 
-### OPEN-005 ⚠️ マクロ内 `mcasm` ブロックでの物理レジスタ衝突回避
+### OPEN-005 ✅ マクロ内 `mcasm` ブロックでの物理レジスタ衝突回避
 
-**場所**: [moist/12-macros.md](moist/12-macros.md), [mcasm/04-instruction-set.md](mcasm/04-instruction-set.md)
-
-**問題**:
-- ユーザー定義マクロの展開後に `mcasm` ブロックが挿入される場合、
-  呼び出し元が使用中の物理レジスタ (`#R0` 等) をマクロ内で上書きするリスクがある
-- インラインアセンブリの clobber リスト（使用レジスタの申告）に相当する仕組みが必要
-
-**検討案**:
-- `mcasm { ... clobbers: [#R0, #R1] }` 構文の追加
-- マクロ内 `mcasm` ブロックは自動的にすべての Caller-saved レジスタを退避・復元する（保守的戦略）
-- マクロ展開後にレジスタ割り当てを再実行する（高コスト）
+**解決**: `clobbers: [#R0, #R1]` 構文を採用。未申告時は全 Caller-saved (#R0〜#R7) を退避する保守的デフォルト。
+詳細: [moist/12-macros.md#125-マクロ内-mcasm-ブロックのレジスタ衝突回避](moist/12-macros.md)
 
 ---
 
@@ -103,41 +94,24 @@
 
 ---
 
-### OPEN-007 ❓ ユーザー定義ジェネリクス（型パラメータ）
+### OPEN-007 ✅ ユーザー定義ジェネリクス（型パラメータ）
 
-**場所**: [moist/03-type-system.md](moist/03-type-system.md)
-
-**現状**: `Option<T>` と `Result<T, E>` は言語組み込みとして定義済み。
-
-**未確定の内容**:
-- ユーザーが `struct Container<T> { ... }` のような型パラメータ付き構造体を定義できるか
-- ジェネリクスの実装戦略（モノモーフィゼーション vs 型消去）
-- トレイト/インターフェースに相当する仕組みの有無
-- コンパイル時の特殊化コストと出力 mcfunction 数への影響
+**解決**: ユーザー定義ジェネリクス対応。実装戦略は**Monomorphization（単相化）**。`@entity T`(L2) と `&T`(L3) は別の具体型として展開される。
+詳細: [moist/03-type-system.md#311-ジェネリクス型パラメータ](moist/03-type-system.md)
 
 ---
 
-### OPEN-008 🔄 `unsafe` ブロック内の許可操作の範囲
+### OPEN-008 ✅ `unsafe` ブロック内の許可操作の範囲
 
-**場所**: [moist/13-low-level-access.md](moist/13-low-level-access.md)
-
-**議論中の内容**:
-- `unsafe` ブロック内で具体的に何の安全チェックが無効化されるか（完全な一覧が未定義）
-- `mcasm {}` ブロックは暗黙的に `unsafe` だが、外から `unsafe` を外側に書く必要があるか
-- `unsafe fn` の定義とその呼び出し元への `unsafe` 伝播
+**解決**: Rust モデルに準拠。`mcasm {}` は `unsafe {}` で囲む必要あり。`unsafe fn` の呼び出しも `unsafe {}` が必要（伝播は明示的）。unsafe 操作の完全一覧を定義済み。
+詳細: [moist/13-low-level-access.md#133-unsafe-ブロック](moist/13-low-level-access.md)
 
 ---
 
-### OPEN-009 ❓ `async fn` の複数プレイヤー並列実行の完全仕様
+### OPEN-009 ✅ `async fn` の複数プレイヤー並列実行の完全仕様
 
-**場所**: [moist/07-async.md](moist/07-async.md), [mcasm/07-parallel-execution.md](mcasm/07-parallel-execution.md)
-
-**問題**:
-- 複数プレイヤーが同じ `async fn` を同時に実行する場合、
-  コンテキスト（ローカル変数）を隔離するための一意 ID 発行戦略が未確定
-- Scoreboard を使った ID 管理か、UUID ベースかを決定する必要がある
-
-**現状**: 「`storage magic_stack[ID_X].var` として隔離する」という方針のみ定義済み。
+**解決**: **Scoreboardカウンタ方式**を採用。Objective `mcasm_ctx` 上の `#NEXT_CTX_ID` をインクリメントして整数IDを発行。コンテキストデータは `storage mcasm:memory contexts."<ID>"` に格納し、完了時に削除。IDは使い捨て（再利用なし）。
+詳細: [mcasm/07-parallel-execution.md#74-複数プレイヤーの並列非同期](mcasm/07-parallel-execution.md)
 
 ---
 
@@ -203,12 +177,10 @@ MSPT (Milliseconds Per Tick) が急増する。
 
 ---
 
-### ISSUE-006 🔄 ポインタの L2/L3 判別
+### ISSUE-006 ✅ ポインタの L2/L3 判別
 
-**深刻度**: 低
-
-**内容**: `%obj` が L2 (Marker Entity) を指しているか L3 (NBT Storage) を指しているかを
-実行時に軽量に判別する方法が未確定。タグビットまたは型システムレベルでの分離が必要。
+**解決**: 型システムレベルで静的分離。`@entity T`(L2) と `&T`(L3) を別の型として区別し、コンパイル時に解決。実行時コストゼロ。
+詳細: [moist/03-type-system.md#39-ポインタ参照](moist/03-type-system.md)
 
 ---
 
